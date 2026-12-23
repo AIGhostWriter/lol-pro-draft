@@ -42,6 +42,8 @@ const state = {
   gameKey: null,
   view: null,
   seen: new Set(),
+  banQueue: [],
+  banQueueTimer: null,
   lastLock: null,
   featKey: null,
   splashUrl: null,
@@ -327,8 +329,9 @@ function render(s) {
   const v = buildView(s);
   state.view = v;
 
-  // Detect new pick/ban locks -> flash + VO(pick only) + featured
+  // Detect new pick/ban locks
   const flashCells = new Set();
+  const newlyCompletedBans = [];
   for (const a of (s.actions || []).flat()) {
     if (!a.completed || !(a.championId > 0) || state.seen.has(a.id)) continue;
     state.seen.add(a.id);
@@ -336,8 +339,10 @@ function render(s) {
     const team = blue ? v.blue : v.red;
     const p = team.find((x) => x.cellId === a.actorCellId);
     if (a.type === 'pick') {
+      // Clear any leftover ban queue once picks begin locking
+      clearBanQueue();
       state.lastLock = {
-        type: 'lock',
+        type: 'pick',
         champId: a.championId,
         side: blue ? 'blue' : 'red',
         pos: p?.pos || '',
@@ -348,16 +353,52 @@ function render(s) {
       flashCells.add(a.actorCellId);
       playVo(a.championId, false);
     } else if (a.type === 'ban') {
-      state.lastLock = {
+      newlyCompletedBans.push({
         type: 'ban',
         champId: a.championId,
         side: blue ? 'blue' : 'red',
         pos: 'BANNED',
         name: '',
-        skinId: 0,
-        at: performance.now()
-      };
-      playVo(a.championId, true);
+        skinId: 0
+      });
+    }
+  }
+
+  if (newlyCompletedBans.length > 0) {
+    if (isSoloqSession) {
+      // In SoloQ: wait until all 10 bans are collected, then play ban animations sequentially
+      const banGroup = s.actions?.[0] || [];
+      const allBansDone = banGroup.length > 0 && banGroup.every((a) => a.completed);
+      if (allBansDone) {
+        const blueList = [];
+        const redList = [];
+        for (const a of banGroup) {
+          if (a.championId > 0) {
+            const isB = v.isBlueCell(a.actorCellId);
+            const item = { type: 'ban', champId: a.championId, side: isB ? 'blue' : 'red', pos: 'BANNED', name: '', skinId: 0 };
+            if (isB) blueList.push(item);
+            else redList.push(item);
+          }
+        }
+        // Interleave Blue & Red bans in order: B1, R1, B2, R2, ...
+        const ordered = [];
+        const maxLen = Math.max(blueList.length, redList.length);
+        for (let i = 0; i < maxLen; i++) {
+          if (blueList[i]) ordered.push(blueList[i]);
+          if (redList[i]) ordered.push(redList[i]);
+        }
+        enqueueBanSequence(ordered);
+      } else {
+        // Hold off until all 10 are collected (don't mark enemy/ally bans prematurely)
+        for (const a of banGroup) {
+          if (a.completed) state.seen.delete(a.id);
+        }
+      }
+    } else {
+      // Tournament Draft: play each ban immediately one by one
+      const lastBan = newlyCompletedBans[newlyCompletedBans.length - 1];
+      state.lastLock = { ...lastBan, at: performance.now() };
+      playVo(lastBan.champId, true);
     }
   }
 
@@ -477,6 +518,7 @@ function resetCard(el, side, i) {
 }
 
 function renderIdle() {
+  clearBanQueue();
   state.view = null;
   state.anchor = null;
   state.lastLock = null;
@@ -507,8 +549,15 @@ function computeFeatured() {
     return { type: 'phase', title: 'WAITING FOR DRAFT', sub, key: `idle-${sub}` };
   }
   const L = state.lastLock;
-  const lockDur = L?.type === 'ban' ? 2000 : 4200;
+  const lockDur = L?.type === 'ban' ? (state.banQueue.length > 0 ? 1100 : 2000) : 4200;
   if (L && performance.now() - L.at < lockDur) return { ...L, key: `L${L.type}-${L.champId}-${L.at}` };
+
+  // In SoloQ simultaneous ban phase, don't spoil individual ban hovers — show collected count until all 10 finish
+  if (v.phase === 'BAN_SOLO') {
+    const banActs = (state.session?.actions?.[0] || []);
+    const doneCnt = banActs.filter((a) => a.completed).length;
+    return { type: 'phase', title: 'BAN PHASE', sub: `COLLECTING BANS · ${doneCnt} / ${banActs.length || 10}`, key: `P-BANSOLO-${doneCnt}` };
+  }
 
   if (v.banHover) {
     return { type: 'ban-hover', champId: v.banHover.champId, side: v.banHover.side, pos: 'BANNING', name: '', skinId: 0, key: `BH${v.banHover.champId}` };
@@ -565,7 +614,7 @@ function applyFeatured(f) {
   const stage = $('stage');
 
   const c = f.champId ? champ(f.champId) : null;
-  if ((f.type === 'lock' || f.type === 'hover' || f.type === 'ban' || f.type === 'ban-hover') && c) {
+  if ((f.type === 'lock' || f.type === 'pick' || f.type === 'hover' || f.type === 'ban' || f.type === 'ban-hover') && c) {
     stage.classList.remove('mode-phase');
     stage.classList.add('mode-feature');
 
@@ -672,11 +721,37 @@ function sessionKey(s) {
   return s.gameId ? `g${s.gameId}` : s.chatDetails?.multiUserChatId || s.chatDetails?.chatRoomName || 'cs';
 }
 
+function clearBanQueue() {
+  state.banQueue = [];
+  if (state.banQueueTimer) {
+    clearTimeout(state.banQueueTimer);
+    state.banQueueTimer = null;
+  }
+}
+
+function enqueueBanSequence(items) {
+  clearBanQueue();
+  if (!items || items.length === 0) return;
+  state.banQueue = [...items];
+  const stepNext = () => {
+    if (state.banQueue.length === 0) {
+      state.banQueueTimer = null;
+      return;
+    }
+    const next = state.banQueue.shift();
+    state.lastLock = { ...next, at: performance.now() };
+    playVo(next.champId, true);
+    state.banQueueTimer = setTimeout(stepNext, 1050);
+  };
+  stepNext();
+}
+
 function onSession(s) {
   const key = sessionKey(s);
   const isNew = key !== state.gameKey;
   state.session = s;
   if (isNew) {
+    clearBanQueue();
     state.gameKey = key;
     state.lastLock = null;
     // Seed already-completed actions so joining mid-draft doesn't spam VO
@@ -1004,17 +1079,20 @@ function tickSim() {
     s.timer.adjustedTimeLeftInPhase = Math.max(0, 30000 - elapsed);
     s.timer.internalNowInEpochMs = Date.now();
     if (group.every((a) => a.completed)) {
-      if (sim.isSoloq) {
+      let delayMs = 650;
+      if (sim.isSoloq && sim.gi === 0) {
         for (const a of group) {
           if (a.type === 'ban' && a.championId === 0) {
             const plan = sim.plans.get(a.id);
             if (plan?.finalChamp) a.championId = plan.finalChamp;
           }
         }
+        // Give time for all 10 SoloQ bans to animate sequentially before Pick 1 starts
+        delayMs = 11200;
       }
       s.timer.adjustedTimeLeftInPhase = 30000;
       sim.groupStart = Infinity;
-      setTimeout(() => { if (state.sim === sim) nextSimGroup(); }, 650);
+      setTimeout(() => { if (state.sim === sim) nextSimGroup(); }, delayMs);
     }
   }
   onSession(s);
