@@ -315,6 +315,7 @@ function buildView(s) {
     redBans,
     banHover,
     isBlueCell,
+    isSoloq: isSoloqSession,
     phase,
     blueActive,
     redActive,
@@ -365,21 +366,17 @@ function render(s) {
   }
 
   if (newlyCompletedBans.length > 0) {
-    if (isSoloqSession) {
+    if (v.isSoloq) {
       // In SoloQ: wait until all 10 bans are collected, then play ban animations sequentially
       const banGroup = s.actions?.[0] || [];
       const allBansDone = banGroup.length > 0 && banGroup.every((a) => a.completed);
       if (allBansDone) {
-        const blueList = [];
-        const redList = [];
-        for (const a of banGroup) {
-          if (a.championId > 0) {
-            const isB = v.isBlueCell(a.actorCellId);
-            const item = { type: 'ban', champId: a.championId, side: isB ? 'blue' : 'red', pos: 'BANNED', name: '', skinId: 0 };
-            if (isB) blueList.push(item);
-            else redList.push(item);
-          }
-        }
+        const blueList = v.blueBans.filter((b) => b.done && b.champId > 0).map((b) => ({
+          type: 'ban', champId: b.champId, side: 'blue', pos: 'BANNED', name: '', skinId: 0
+        }));
+        const redList = v.redBans.filter((b) => b.done && b.champId > 0).map((b) => ({
+          type: 'ban', champId: b.champId, side: 'red', pos: 'BANNED', name: '', skinId: 0
+        }));
         // Interleave Blue & Red bans in order: B1, R1, B2, R2, ...
         const ordered = [];
         const maxLen = Math.max(blueList.length, redList.length);
@@ -389,7 +386,7 @@ function render(s) {
         }
         enqueueBanSequence(ordered);
       } else {
-        // Hold off until all 10 are collected (don't mark enemy/ally bans prematurely)
+        // Hold off until all 10 are collected (don't mark completed bans as seen prematurely)
         for (const a of banGroup) {
           if (a.completed) state.seen.delete(a.id);
         }
