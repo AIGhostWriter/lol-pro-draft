@@ -1,6 +1,7 @@
-# PRO DRAFT — League Broadcast & SoloQ Draft Overlay
+# PRO DRAFT — 롤 대회 방송용 밴픽 오버레이 (Broadcast Overlay)
 
-솔로/듀오 랭크와 LCK · Worlds 토너먼트 대회 두 가지 밴픽 포맷을 모두 지원하는 로컬 LCU 연동 방송형 밴픽 오버레이입니다.
+**리그 오브 레전드 대회 방송(OBS/vMix 송출) 및 솔로/듀오 랭크 중계용**으로 제작된 로컬 LCU 연동 밴픽 오버레이입니다.
+LCK · Worlds · MSI 스타일의 시네마틱 인트로, 랜덤 대회 BGM, 실시간 웹소켓 밴픽 중계를 지원합니다.
 
 ## 주요 기능
 
