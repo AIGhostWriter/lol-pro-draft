@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PRO DRAFT — Solo Queue Broadcast</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-league="LCK">
+
+  <div id="app" class="app">
+    <!-- ================= TOP SOLID BLACK LAYER (Timer above, League Icon below) ================= -->
+    <header id="topBar" class="top-bar">
+      <div class="top-side top-left">
+        <div class="top-meta-group">
+          <span class="top-kicker">RANKED SOLO / DUO</span>
+          <span id="patchText" class="top-meta">PATCH --</span>
+        </div>
+        <div id="turnBlue" class="turn-ind blue">
+          <span class="tri-left"></span>
+          <span id="turnBlueText" class="turn-label">BLUE</span>
+        </div>
+      </div>
+
+      <div class="top-center">
+        <div id="timerNumber" class="top-timer">--</div>
+        <div id="topCrest" class="top-crest crest"></div>
+      </div>
+
+      <div class="top-side top-right">
+        <div id="turnRed" class="turn-ind red">
+          <span id="turnRedText" class="turn-label">RED</span>
+          <span class="tri-right"></span>
+        </div>
+        <div class="top-meta-group right">
+          <span id="phaseChip" class="top-phase">STANDBY</span>
+          <span id="npText" class="top-meta">♪ —</span>
+        </div>
+      </div>
+
+      <!-- Flat 2px Timer Progress Line -->
+      <div class="top-progress">
+        <div id="tLeft" class="t-bar t-left"></div>
+        <div id="tRight" class="t-bar t-right"></div>
+      </div>
+    </header>
+
+    <!-- ================= CENTER CLEAN STAGE ================= -->
+    <section id="stage" class="stage mode-phase">
+      <div id="featSplash" class="feat-splash"></div>
+      <div class="feat-shade"></div>
+
+      <div id="phaseHero" class="phase-hero">
+        <div id="phaseTitle" class="phase-title">WAITING FOR DRAFT</div>
+        <div id="phaseSub" class="phase-sub">QUEUE UP IN THE LEAGUE CLIENT</div>
+      </div>
+
+      <div id="featText" class="feat-text side-blue">
+        <div class="feat-meta">
+          <span id="featStamp" class="feat-stamp lock">LOCKED IN</span>
+          <span id="featTag" class="feat-tag">BLUE · MID</span>
+        </div>
+        <div id="featName" class="feat-name">—</div>
+        <div id="featSub" class="feat-sub"></div>
+      </div>
+    </section>
+
+    <!-- ================= BOTTOM SOLID FLAT HUD (5 : WHITE MATCHUP : 5) ================= -->
+    <section id="hud" class="hud">
+      <div class="hud-bans">
+        <div id="blueBans" class="bans blue"></div>
+        <div class="bans-mid">
+          <span class="bans-label">BANS</span>
+        </div>
+        <div id="redBans" class="bans red"></div>
+      </div>
+
+      <div class="hud-main">
+        <div id="blueSlots" class="team blue"></div>
+
+        <div class="core">
+          <div class="core-tag">DRAFT STAGE</div>
+          <div class="match">
+            <span id="blueTeamName" class="tname blue">BLUE</span>
+            <span class="vs">VS</span>
+            <span id="redTeamName" class="tname red">RED</span>
+          </div>
+          <div id="coreLeagueText" class="core-league">LCK</div>
+        </div>
+
+        <div id="redSlots" class="team red"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= AUTO-HIDE CONTROL DOCK (move mouse to top) ================= -->
+  <div id="dock" class="dock">
+    <div class="dock-group">
+      <span id="lcuDot" class="status-dot offline"></span>
+      <span id="lcuStatusText" class="dock-status">롤 클라이언트 미연결</span>
+    </div>
+    <div class="dock-sep"></div>
+    <div class="dock-group">
+      <button id="btnLiveMode" class="dbtn active" title="실제 롤 클라이언트 밴픽 중계 (L)">실전 중계</button>
+      <button id="btnSimMode" class="dbtn" title="클라이언트 없이 화면 미리보기 (S)">미리보기</button>
+      <button id="btnSimRestart" class="dbtn hidden" title="미리보기 새 판">↻ 새 판</button>
+      <button id="btnDebugToggle" class="dbtn" title="LCU JSON 디버그 & 데이터 주입 (D)">🐛 디버그</button>
+      <button id="btnReplayIntro" class="dbtn" title="인트로 다시보기 (I)">🎬 인트로</button>
+    </div>
+    <div class="dock-sep"></div>
+    <div class="dock-group">
+      <span class="eq-bars" id="eqBars"><span></span><span></span><span></span><span></span></span>
+      <span id="bgmLeagueBadge" class="bgm-badge">LCK</span>
+      <span id="bgmTrackTitle" class="bgm-title">대기 중</span>
+      <div class="bgm-leagues" id="bgmLeagueToggles" title="랜덤 풀에 포함할 리그">
+        <button class="league-pill active" data-league="LCK">LCK</button>
+        <button class="league-pill active" data-league="LPL">LPL</button>
+        <button class="league-pill active" data-league="MSI">MSI</button>
+        <button class="league-pill active" data-league="Worlds">WORLDS</button>
+      </div>
+      <button id="btnBgmPlay" class="dbtn" title="BGM 재생/일시정지">▶</button>
+      <button id="btnBgmRandom" class="dbtn" title="다른 랜덤 브금">🎲</button>
+      <button id="btnVoToggle" class="dbtn active" title="챔피언 대사">🔊</button>
+      <input type="range" id="bgmVolume" min="0" max="100" value="45" title="BGM 볼륨" />
+    </div>
+    <div class="dock-sep"></div>
+    <div class="dock-group">
+      <button id="btnSettings" class="dbtn" title="BGM 추가 / 팀 이름">⚙ 설정</button>
+      <button id="btnFullscreen" class="dbtn" title="전체화면 (F)">⛶</button>
+    </div>
+  </div>
+
+  <!-- ================= DEBUGGER PANEL (LCU JSON Inspector & Injector) ================= -->
+  <aside id="debugPanel" class="debug-panel hidden">
+    <div class="debug-head">
+      <div class="debug-tabs">
+        <button class="dbg-tab active" data-tab="steps">순서 & 단계 주입</button>
+        <button class="dbg-tab" data-tab="json">실제 LCU JSON</button>
+      </div>
+      <button id="btnCloseDebug" class="debug-close">×</button>
+    </div>
+
+    <div id="dbgTabSteps" class="debug-body">
+      <div class="dbg-desc">실제 Riot LCU <code>/lol-champ-select/v1/session</code> 순서대로 데이터를 주입해 확인할 수 있습니다.</div>
+      <div class="dbg-step-grid" id="dbgStepBtns">
+        <button class="dbg-btn" data-step="intent">0. INTENT (선호)</button>
+        <button class="dbg-btn" data-step="banning">1. 10인 동시 밴</button>
+        <button class="dbg-btn" data-step="ban_reveal">2. 상대 5밴 공개</button>
+        <button class="dbg-btn" data-step="b1">3. BLUE 1픽</button>
+        <button class="dbg-btn" data-step="r12">4. RED 1·2픽</button>
+        <button class="dbg-btn" data-step="b23">5. BLUE 2·3픽</button>
+        <button class="dbg-btn" data-step="r34">6. RED 3·4픽</button>
+        <button class="dbg-btn" data-step="b45">7. BLUE 4·5픽</button>
+        <button class="dbg-btn" data-step="r5">8. RED 5픽</button>
+        <button class="dbg-btn" data-step="final">9. 최종 정비</button>
+      </div>
+      <div class="dbg-section-title">현재 서버 ACTIONS 순서 상태</div>
+      <div id="dbgTimeline" class="dbg-timeline"></div>
+    </div>
+
+    <div id="dbgTabJson" class="debug-body hidden">
+      <div class="dbg-json-actions">
+        <button id="btnDbgPull" class="dbg-btn">현재 세션 가져오기</button>
+        <button id="btnDbgInject" class="dbg-btn primary">JSON 주입 실행</button>
+      </div>
+      <textarea id="dbgJsonEditor" class="dbg-textarea" spellcheck="false" placeholder="여기에 LCU /lol-champ-select/v1/session JSON을 붙여넣고 [JSON 주입 실행]을 누르세요."></textarea>
+      <div id="dbgJsonError" class="dbg-error hidden"></div>
+    </div>
+  </aside>
+
+  <!-- ================= CINEMATIC INTRO (Pure Black & White) ================= -->
+  <div id="intro" class="intro hidden" title="클릭하면 스킵">
+    <div class="intro-slogan-wrap">
+      <div id="introKicker" class="intro-kicker">SOLO QUEUE · CHAMPION SELECT</div>
+      <div id="introSlogan" class="intro-slogan">MAKE SOME NOISE</div>
+    </div>
+    <div id="introSub" class="intro-sub"></div>
+  </div>
+  <div id="introLogo" class="intro-logo crest"></div>
+
+  <!-- ================= START GATE ================= -->
+  <div id="startGate" class="start-gate">
+    <div class="gate-kicker">SOLO QUEUE BROADCAST</div>
+    <div class="gate-title">PRO DRAFT</div>
+    <div class="gate-btn">CLICK TO GO LIVE</div>
+    <div class="gate-hint">클릭하면 방송 화면이 시작됩니다 · 롤 클라이언트에서 큐를 잡으면 자동 중계</div>
+  </div>
+
+  <!-- ================= SETTINGS MODAL ================= -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>방송 설정 & BGM 관리</h2>
+        <button id="btnCloseModal" class="modal-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-section">
+          <h3>1. 로컬 대회 BGM 폴더 (추천)</h3>
+          <p class="modal-desc"><code>bgm/LCK</code>, <code>bgm/LPL</code>, <code>bgm/MSI</code>, <code>bgm/Worlds</code> 폴더에 MP3/OGG를 넣으면 매 판 랜덤 재생되고, 해당 리그 로고로 인트로가 나옵니다.</p>
+          <div class="folder-row">
+            <code id="bgmDirPath" class="path-box">로딩 중...</code>
+            <button id="btnOpenBgmFolder" class="btn-secondary">📂 폴더 열기</button>
+            <button id="btnRefreshBgm" class="btn-secondary">↻ 새로고침</button>
+          </div>
+          <div id="localTracksList" class="track-list"></div>
+        </div>
+
+        <div class="modal-section">
+          <h3>2. YouTube BGM 등록</h3>
+          <p class="modal-desc">리그를 고르고 유튜브 링크를 넣으면 랜덤 풀에 포함됩니다.</p>
+          <div class="yt-add-row">
+            <select id="ytLeagueSelect">
+              <option value="LCK">LCK</option>
+              <option value="LPL">LPL</option>
+              <option value="MSI">MSI</option>
+              <option value="Worlds">Worlds</option>
+            </select>
+            <input type="text" id="ytTitleInput" placeholder="트랙 이름" />
+            <input type="text" id="ytUrlInput" placeholder="YouTube URL 또는 Video ID" />
+            <button id="btnAddYtTrack" class="btn-primary">추가</button>
+          </div>
+          <div id="ytTracksList" class="track-list"></div>
+        </div>
+
+        <div class="modal-section">
+          <h3>3. 팀 표시 이름 & 클라이언트</h3>
+          <div class="form-grid">
+            <label>블루팀 이름<input type="text" id="inputBlueName" value="BLUE" maxlength="10" /></label>
+            <label>레드팀 이름<input type="text" id="inputRedName" value="RED" maxlength="10" /></label>
+          </div>
+          <label class="full-label">커스텀 lockfile 경로 (비워두면 자동 탐색)
+            <input type="text" id="inputLockfilePath" placeholder="예: C:\Riot Games\League of Legends\lockfile" />
+          </label>
+          <div class="modal-actions"><button id="btnSaveSettings" class="btn-primary">저장</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ytPlayerHost" class="yt-hidden"></div>
+  <audio id="localAudioPlayer" loop></audio>
+  <audio id="voAudioPlayer"></audio>
+
+  <script src="league-logos.js"></script>
+  <script src="bgm-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

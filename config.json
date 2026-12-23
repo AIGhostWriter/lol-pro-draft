@@ -1,0 +1,109 @@
+{
+  "lockfilePath": "",
+  "teamBlueName": "BLUE",
+  "teamRedName": "RED",
+  "enabledLeagues": [
+    "LCK",
+    "LPL",
+    "MSI",
+    "Worlds"
+  ],
+  "youtubeTracks": [
+    {
+      "id": "yt-worlds-1",
+      "league": "Worlds",
+      "title": "Worlds 2026 Champ Select BGM",
+      "youtubeId": "ciV2xFKBvPg"
+    },
+    {
+      "id": "yt-worlds-2",
+      "league": "Worlds",
+      "title": "Worlds Champ Select Theme #2",
+      "youtubeId": "MqqbihQ87l4"
+    },
+    {
+      "id": "yt-worlds-3",
+      "league": "Worlds",
+      "title": "Worlds Champ Select Theme #3",
+      "youtubeId": "Qb_Ol3eD0hA"
+    },
+    {
+      "id": "yt-worlds-4",
+      "league": "Worlds",
+      "title": "Worlds Champ Select Theme #4",
+      "youtubeId": "at_GgixKo5w"
+    },
+    {
+      "id": "yt-msi-1",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #1",
+      "youtubeId": "VTsk1xXNQq8"
+    },
+    {
+      "id": "yt-msi-2",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #2",
+      "youtubeId": "MBzZ7X3Si0I"
+    },
+    {
+      "id": "yt-msi-3",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #3",
+      "youtubeId": "BKATPpLnrcE"
+    },
+    {
+      "id": "yt-msi-4",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #4",
+      "youtubeId": "YS7UsxI3H0o"
+    },
+    {
+      "id": "yt-msi-5",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #5",
+      "youtubeId": "WQoPVjsqf7U"
+    },
+    {
+      "id": "yt-msi-6",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #6",
+      "youtubeId": "4SZrKMv5XxA"
+    },
+    {
+      "id": "yt-msi-7",
+      "league": "MSI",
+      "title": "MSI Champ Select Theme #7",
+      "youtubeId": "cdoLSv-XE4o"
+    },
+    {
+      "id": "yt-lck-1",
+      "league": "LCK",
+      "title": "LCK Champ Select Theme #1",
+      "youtubeId": "V1gTYew5k4U"
+    },
+    {
+      "id": "yt-lck-2",
+      "league": "LCK",
+      "title": "LCK Champ Select Theme #2",
+      "youtubeId": "OqFKBY09j7k"
+    },
+    {
+      "id": "yt-lck-3",
+      "league": "LCK",
+      "title": "LCK Champ Select Theme #3",
+      "youtubeId": "DafO3MQXGyk"
+    },
+    {
+      "id": "yt-lck-4",
+      "league": "LCK",
+      "title": "LCK Champ Select Theme #4",
+      "youtubeId": "PevZq7cAZWI"
+    },
+    {
+      "id": "yt-lpl-1",
+      "league": "LPL",
+      "title": "LPL Champ Select Theme",
+      "youtubeId": "YAuEK33c2xw"
+    }
+  ]
+}

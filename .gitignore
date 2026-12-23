@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# Keep folder structure & README, ignore large local audio files
+bgm/**/*.mp3
+bgm/**/*.ogg
+bgm/**/*.wav
+bgm/**/*.m4a
+bgm/**/*.flac
+bgm/**/*.webm
