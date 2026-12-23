@@ -26,7 +26,10 @@ const state = {
   mode: 'live',
   ddVersion: '15.24.1',
   champs: new Map(),
-  config: { teamBlueName: 'BLUE', teamRedName: 'RED' },
+  champsByKey: new Map(),
+  config: { teamBlueName: 'BLUE', teamRedName: 'RED', draftFormat: 'tournament' },
+  draftFormat: 'tournament', // 'tournament' | 'soloq'
+  simMatch: null,
   bgmMeta: null,
   voEnabled: true,
   customLogos: {},
@@ -94,10 +97,11 @@ function probeCustomLogos() {
   });
 }
 
-function playVo(champId) {
+function playVo(champId, isBan = false) {
   if (!state.voEnabled || !champId) return;
-  // Spawn a separate Audio instance per pick so rapid consecutive locks never cut off prior voices
-  const vo = new Audio(`${CDRAGON}/ko_kr/v1/champion-choose-vo/${champId}.ogg`);
+  const folder = isBan ? 'champion-ban-vo' : 'champion-choose-vo';
+  // Spawn a separate Audio instance per action so consecutive voices never cut off
+  const vo = new Audio(`${CDRAGON}/ko_kr/v1/${folder}/${champId}.ogg`);
   vo.volume = 0.8;
   vo.play().catch(() => {});
 }
@@ -120,17 +124,31 @@ async function loadChampions() {
     );
     for (const c of Object.values(en.data)) {
       const k = ko.data[c.id];
-      state.champs.set(+c.key, {
+      const obj = {
         id: +c.key,
         key: c.id,
         en: c.name,
         ko: k ? k.name : c.name,
         title: k ? k.title : c.title,
         tags: c.tags
-      });
+      };
+      state.champs.set(+c.key, obj);
+      state.champsByKey.set(c.id.toLowerCase(), obj);
     }
   } catch (e) {
     console.error('[DDragon] champion load failed', e);
+  }
+}
+
+function syncMatchBranding() {
+  if (state.mode === 'sim' && state.simMatch) {
+    $('blueTeamName').textContent = state.simMatch.blueTeam;
+    $('redTeamName').textContent = state.simMatch.redTeam;
+    $('coreTag').textContent = state.simMatch.event;
+  } else {
+    $('blueTeamName').textContent = state.config.teamBlueName || 'BLUE';
+    $('redTeamName').textContent = state.config.teamRedName || 'RED';
+    $('coreTag').textContent = 'DRAFT STAGE';
   }
 }
 
@@ -143,11 +161,13 @@ async function loadConfigAndBgm() {
     state.config = cfg;
     state.bgmMeta = meta;
 
-    $('blueTeamName').textContent = cfg.teamBlueName || 'BLUE';
-    $('redTeamName').textContent = cfg.teamRedName || 'RED';
+    syncMatchBranding();
     $('inputBlueName').value = cfg.teamBlueName || 'BLUE';
     $('inputRedName').value = cfg.teamRedName || 'RED';
     $('inputLockfilePath').value = cfg.lockfilePath || '';
+
+    state.draftFormat = cfg.draftFormat === 'soloq' ? 'soloq' : 'tournament';
+    updateFormatButtons();
 
     const enabled = cfg.enabledLeagues || ['LCK', 'LPL', 'MSI', 'Worlds'];
     bgm.setEnabledLeagues(enabled);
@@ -247,9 +267,9 @@ function buildView(s) {
     const finalId = s.timer?.phase === 'FINALIZATION' ? p.championId || 0 : 0;
     const champId = lockId || finalId;
     const hoverId = champId ? 0 : (p.championId || (act && act.type === 'pick' ? act.championId : 0) || p.championPickIntent || 0);
-    // SoloQ: enemy assignedPosition is "" (unknown). Only show role hint if Riot actually provides it (ally team).
+    // Show role directly if provided (e.g., TOP/JUNGLE/MID in tournament), else PICK N
     const roleHint = POS_LABEL[(p.assignedPosition || '').toLowerCase()] || '';
-    const pickLabel = `PICK ${idx + 1}${roleHint ? ` · ${roleHint}` : ''}`;
+    const pickLabel = roleHint || `PICK ${idx + 1}`;
     return {
       cellId: p.cellId,
       champId,
@@ -266,18 +286,32 @@ function buildView(s) {
     };
   };
 
+  // Detect SoloQ simultaneous ban format vs Tournament 3+2 format from session actions
+  const isSoloqSession = (s.actions?.[0]?.length || 0) > 2;
+  $('hud').classList.toggle('format-soloq', isSoloqSession);
+
+  // Phase label: distinguish Phase 1 vs Phase 2 in Tournament Draft
+  const doneBans = [...blueBans, ...redBans].filter((b) => b.done).length;
+  const donePicks = locked.size;
   const tp = s.timer?.phase;
-  const phase = tp === 'PLANNING' ? 'PLANNING'
-    : tp === 'FINALIZATION' ? 'FINAL'
-    : active.some((a) => a.type === 'ban') ? 'BAN' : 'PICK';
+  let phase = 'PICK';
+  if (tp === 'PLANNING') phase = 'PLANNING';
+  else if (tp === 'FINALIZATION') phase = 'FINAL';
+  else if (active.some((a) => a.type === 'ban')) phase = isSoloqSession ? 'BAN_SOLO' : (doneBans >= 6 ? 'BAN2' : 'BAN1');
+  else phase = isSoloqSession ? 'PICK_SOLO' : (donePicks >= 6 ? 'PICK2' : 'PICK1');
+
   const blueActive = active.some((a) => isBlueCell(a.actorCellId));
   const redActive = active.some((a) => !isBlueCell(a.actorCellId));
+
+  const activeBan = (s.actions || []).flat().find((a) => a.type === 'ban' && a.isInProgress && !a.completed && a.championId > 0);
+  const banHover = activeBan ? { champId: activeBan.championId, side: isBlueCell(activeBan.actorCellId) ? 'blue' : 'red' } : null;
 
   return {
     blue: blueTeam.map((p, idx) => mapPlayer(p, idx, myBlue)),
     red: redTeam.map((p, idx) => mapPlayer(p, idx, !myBlue)),
     blueBans,
     redBans,
+    banHover,
     isBlueCell,
     phase,
     blueActive,
@@ -293,16 +327,17 @@ function render(s) {
   const v = buildView(s);
   state.view = v;
 
-  // Detect new pick locks -> flash + VO + featured (no VO on bans)
+  // Detect new pick/ban locks -> flash + VO(pick only) + featured
   const flashCells = new Set();
   for (const a of (s.actions || []).flat()) {
     if (!a.completed || !(a.championId > 0) || state.seen.has(a.id)) continue;
     state.seen.add(a.id);
+    const blue = v.isBlueCell(a.actorCellId);
+    const team = blue ? v.blue : v.red;
+    const p = team.find((x) => x.cellId === a.actorCellId);
     if (a.type === 'pick') {
-      const blue = v.isBlueCell(a.actorCellId);
-      const team = blue ? v.blue : v.red;
-      const p = team.find((x) => x.cellId === a.actorCellId);
       state.lastLock = {
+        type: 'lock',
         champId: a.championId,
         side: blue ? 'blue' : 'red',
         pos: p?.pos || '',
@@ -311,7 +346,18 @@ function render(s) {
         at: performance.now()
       };
       flashCells.add(a.actorCellId);
-      playVo(a.championId);
+      playVo(a.championId, false);
+    } else if (a.type === 'ban') {
+      state.lastLock = {
+        type: 'ban',
+        champId: a.championId,
+        side: blue ? 'blue' : 'red',
+        pos: 'BANNED',
+        name: '',
+        skinId: 0,
+        at: performance.now()
+      };
+      playVo(a.championId, true);
     }
   }
 
@@ -320,11 +366,20 @@ function render(s) {
   renderTeam('blueSlots', v.blue, 'blue', flashCells);
   renderTeam('redSlots', v.red, 'red', flashCells);
 
-  const chip = { PLANNING: 'INTENT', BAN: 'BAN PHASE', PICK: 'PICK PHASE', FINAL: 'FINAL' }[v.phase];
+  const chip = {
+    PLANNING: 'INTENT',
+    BAN_SOLO: 'BAN PHASE',
+    PICK_SOLO: 'PICK PHASE',
+    BAN1: 'BAN PHASE 1',
+    PICK1: 'PICK PHASE 1',
+    BAN2: 'BAN PHASE 2',
+    PICK2: 'PICK PHASE 2',
+    FINAL: 'FINAL'
+  }[v.phase] || 'DRAFT';
   $('phaseChip').textContent = chip;
 
-  // Top layer turn indicators (◀ BLUE PICK / RED PICK ▶)
-  const actWord = v.phase === 'BAN' ? 'BAN' : 'PICK';
+  // Top layer turn indicators (◀ BLUE PICK / RED BAN ▶)
+  const actWord = v.phase.startsWith('BAN') ? 'BAN' : 'PICK';
   $('turnBlue').classList.toggle('active', v.blueActive);
   $('turnRed').classList.toggle('active', v.redActive);
   $('turnBlueText').textContent = v.blueActive ? `BLUE ${actWord}` : 'BLUE';
@@ -387,13 +442,13 @@ function renderTeam(id, players, side, flashCells) {
     el.classList.toggle('picking', p.active && p.activeType === 'pick' && !c);
     el.classList.toggle('me', p.isMe);
 
-    el.querySelector('.pos').textContent = p.pos || `${side === 'blue' ? 'B' : 'R'}${i + 1}`;
+    el.querySelector('.pos').textContent = p.pos || `PICK ${i + 1}`;
     let name = '';
     if (c) name = c.en;
     else if (p.active && p.activeType === 'pick') name = 'PICKING';
     else if (p.active && p.activeType === 'ban') name = 'BANNING';
     el.querySelector('.cname').textContent = name;
-    el.querySelector('.pname').textContent = c ? c.ko + (p.name ? ` · ${p.name}` : '') : p.name;
+    el.querySelector('.pname').textContent = p.name || (c ? c.ko : '');
 
     const s1Url = spellUrl(p.s1);
     const s2Url = spellUrl(p.s2);
@@ -452,7 +507,12 @@ function computeFeatured() {
     return { type: 'phase', title: 'WAITING FOR DRAFT', sub, key: `idle-${sub}` };
   }
   const L = state.lastLock;
-  if (L && performance.now() - L.at < 4500) return { type: 'lock', ...L, key: `L${L.champId}-${L.at}` };
+  const lockDur = L?.type === 'ban' ? 2000 : 4200;
+  if (L && performance.now() - L.at < lockDur) return { ...L, key: `L${L.type}-${L.champId}-${L.at}` };
+
+  if (v.banHover) {
+    return { type: 'ban-hover', champId: v.banHover.champId, side: v.banHover.side, pos: 'BANNING', name: '', skinId: 0, key: `BH${v.banHover.champId}` };
+  }
 
   const all = [...v.blue.map((p) => ({ ...p, side: 'blue' })), ...v.red.map((p) => ({ ...p, side: 'red' }))];
   const hov = all.find((p) => p.active && p.activeType === 'pick' && p.hoverId);
@@ -463,12 +523,40 @@ function computeFeatured() {
   let title = 'CHAMPION SELECT';
   let sub = '';
   if (v.phase === 'PLANNING') { title = 'DECLARE INTENT'; sub = 'CHAMPION SELECT'; }
-  else if (v.phase === 'BAN') { title = 'BAN PHASE'; sub = 'BOTH TEAMS ARE BANNING'; }
-  else if (v.phase === 'PICK') {
-    title = 'PICK PHASE';
+  else if (v.phase === 'BAN_SOLO' || v.phase === 'BAN1' || v.phase === 'BAN2') {
+    title = v.phase === 'BAN_SOLO' ? 'BAN PHASE' : v.phase === 'BAN1' ? 'BAN PHASE 1' : 'BAN PHASE 2';
+    sub = v.blueActive && !v.redActive ? `${blueName} IS BANNING` : v.redActive && !v.blueActive ? `${redName} IS BANNING` : 'BOTH TEAMS ARE BANNING';
+  } else if (v.phase === 'PICK_SOLO' || v.phase === 'PICK1' || v.phase === 'PICK2') {
+    title = v.phase === 'PICK_SOLO' ? 'PICK PHASE' : v.phase === 'PICK1' ? 'PICK PHASE 1' : 'PICK PHASE 2';
     sub = v.blueActive && !v.redActive ? `${blueName} IS ON THE CLOCK` : v.redActive && !v.blueActive ? `${redName} IS ON THE CLOCK` : 'DRAFT IN PROGRESS';
   } else if (v.phase === 'FINAL') { title = 'READY FOR BATTLE'; sub = 'GOOD LUCK · HAVE FUN'; }
   return { type: 'phase', title, sub, key: `P-${title}-${sub}` };
+}
+
+function playBanSplit(url, fallback) {
+  const wrap = $('banSplit');
+  const imgL = $('banImgLeft');
+  const imgR = $('banImgRight');
+  clearSplash();
+
+  const applySrc = (src) => {
+    imgL.src = src;
+    imgR.src = src;
+    wrap.classList.remove('hidden', 'play');
+    void wrap.offsetWidth;
+    wrap.classList.add('play');
+  };
+
+  const probe = new Image();
+  probe.onerror = () => { if (fallback) applySrc(fallback); };
+  probe.onload = () => applySrc(url);
+  probe.src = url;
+}
+
+function hideBanSplit() {
+  const wrap = $('banSplit');
+  wrap.classList.add('hidden');
+  wrap.classList.remove('play');
 }
 
 function applyFeatured(f) {
@@ -477,24 +565,35 @@ function applyFeatured(f) {
   const stage = $('stage');
 
   const c = f.champId ? champ(f.champId) : null;
-  if ((f.type === 'lock' || f.type === 'hover') && c) {
+  if ((f.type === 'lock' || f.type === 'hover' || f.type === 'ban' || f.type === 'ban-hover') && c) {
     stage.classList.remove('mode-phase');
     stage.classList.add('mode-feature');
-    $('featSplash').classList.toggle('hovering', f.type === 'hover');
-    showSplash(wideUrl(c, f.skinId), wideFallback(c), f.side);
+
+    if (f.type === 'ban') {
+      playBanSplit(wideUrl(c, 0), wideFallback(c));
+    } else {
+      hideBanSplit();
+      // Keep full color during ban deliberation too, only dim pick hovers
+      $('featSplash').classList.toggle('hovering', f.type === 'hover');
+      showSplash(wideUrl(c, f.skinId), wideFallback(c), f.side);
+    }
 
     const ft = $('featText');
     ft.className = `feat-text side-${f.side}`;
     const stamp = $('featStamp');
-    stamp.textContent = f.type === 'lock' ? 'LOCKED IN' : 'PICKING';
-    stamp.className = `feat-stamp ${f.type === 'lock' ? 'lock' : 'hover'}`;
-    const team = f.side === 'blue' ? state.config.teamBlueName || 'BLUE' : state.config.teamRedName || 'RED';
-    $('featTag').textContent = [team, f.pos].filter(Boolean).join(' · ');
+    stamp.textContent = f.type === 'ban' ? 'BANNED' : f.type === 'ban-hover' ? 'BANNING' : f.type === 'lock' ? 'LOCKED IN' : 'PICKING';
+    stamp.className = `feat-stamp ${f.type === 'ban' ? 'ban' : f.type === 'lock' ? 'lock' : 'hover'}`;
+    const team = f.side === 'blue'
+      ? (state.simMatch && state.mode === 'sim' ? state.simMatch.blueTeam : state.config.teamBlueName || 'BLUE')
+      : (state.simMatch && state.mode === 'sim' ? state.simMatch.redTeam : state.config.teamRedName || 'RED');
+    $('featTag').textContent = (f.type === 'ban' || f.type === 'ban-hover') ? team : [team, f.pos].filter(Boolean).join(' · ');
     $('featName').textContent = c.en;
     $('featSub').textContent = `${c.ko} · ${c.title}${f.name ? `   |   ${f.name}` : ''}`;
+    ft.classList.remove('pop');
     void ft.offsetWidth;
     ft.classList.add('pop');
   } else {
+    hideBanSplit();
     stage.classList.add('mode-phase');
     stage.classList.remove('mode-feature');
     clearSplash();
@@ -646,6 +745,8 @@ function setMode(mode) {
   $('btnSimRestart').classList.toggle('hidden', mode !== 'sim');
   renderIdle();
   if (mode === 'live') {
+    state.simMatch = null;
+    syncMatchBranding();
     bgm.pause();
     if (state.lastLcuPayload) handleLcuPayload(state.lastLcuPayload);
   } else {
@@ -655,7 +756,7 @@ function setMode(mode) {
 }
 
 // ============================================================
-// Preview simulator (mimics the LCU session shape)
+// Preview simulator (real Worlds/LCK pro match drafts)
 // ============================================================
 function stopSim() {
   if (state.simTimer) clearInterval(state.simTimer);
@@ -663,19 +764,47 @@ function stopSim() {
   state.sim = null;
 }
 
+function champIdByKey(key) {
+  if (!key) return 0;
+  return state.champsByKey.get(key.toLowerCase())?.id || 0;
+}
+
+function updateFormatButtons() {
+  $('btnFormatTourney').classList.toggle('active', state.draftFormat === 'tournament');
+  $('btnFormatSolo').classList.toggle('active', state.draftFormat === 'soloq');
+  $('hud').classList.toggle('format-soloq', state.draftFormat === 'soloq');
+}
+
+async function setDraftFormat(fmt) {
+  state.draftFormat = fmt === 'soloq' ? 'soloq' : 'tournament';
+  updateFormatButtons();
+  await postConfig({ draftFormat: state.draftFormat });
+  if (state.mode === 'sim') startSim();
+}
+
 function startSim() {
   stopSim();
-  const spells = (lane) => (lane === 'jungle' ? [11, 4] : lane === 'top' ? [12, 4] : lane === 'bottom' ? [7, 4] : lane === 'utility' ? [3, 4] : [14, 4]);
+  if (state.draftFormat === 'soloq') {
+    startSoloqSim();
+  } else {
+    startTournamentSim();
+  }
+}
+
+function startSoloqSim() {
+  state.simMatch = null;
+  syncMatchBranding();
+  $('coreTag').textContent = 'RANKED SOLO / DUO';
+
   const mk = (base, team, isEnemy) => LANES.map((lane, i) => ({
     cellId: base + i,
     team,
-    // SoloQ: allies have assignedPosition (swappable), enemies come as "" with 0 spells from Riot
     assignedPosition: isEnemy ? '' : lane,
     _simLane: lane,
     championId: 0,
     championPickIntent: 0,
-    spell1Id: isEnemy ? 0 : spells(lane)[0],
-    spell2Id: isEnemy ? 0 : spells(lane)[1],
+    spell1Id: 0,
+    spell2Id: 0,
     selectedSkinId: 0,
     gameName: ''
   }));
@@ -699,11 +828,69 @@ function startSim() {
     timer: { phase: 'BAN_PICK', adjustedTimeLeftInPhase: 30000, totalTimeInPhase: 30000, internalNowInEpochMs: Date.now(), isInfinite: false }
   };
 
+  state.sim = { s, gi: -1, groupStart: 0, plans: new Map(), finalStart: 0, all: [...blue, ...red], isSoloq: true };
+  state.gameKey = null;
+  onSession(s);
+  setTimeout(() => { if (state.sim && state.sim.s === s) nextSimGroup(); }, 3900);
+  state.simTimer = setInterval(tickSim, 200);
+}
+
+function startTournamentSim() {
+  stopSim();
+  const matches = window.PRO_MATCHES || [];
+  let pool = matches;
+  if (state.simMatch && matches.length > 1) {
+    pool = matches.filter((m) => m.id !== state.simMatch.id);
+  }
+  const match = pool[Math.floor(Math.random() * pool.length)];
+  state.simMatch = match || null;
+  syncMatchBranding();
+
+  const spells = (lane) => (lane === 'jungle' ? [11, 4] : lane === 'top' ? [12, 4] : lane === 'bottom' ? [7, 4] : lane === 'utility' ? [3, 4] : [14, 4]);
+  const mk = (base, team, players) => LANES.map((lane, i) => ({
+    cellId: base + i,
+    team,
+    assignedPosition: players?.[i]?.lane || lane,
+    _simLane: players?.[i]?.lane || lane,
+    championId: 0,
+    championPickIntent: 0,
+    spell1Id: spells(lane)[0],
+    spell2Id: spells(lane)[1],
+    selectedSkinId: 0,
+    gameName: players?.[i]?.name || `${team === 1 ? 'BLUE' : 'RED'} ${i + 1}`
+  }));
+  const blue = mk(0, 1, match?.bluePlayers);
+  const red = mk(5, 2, match?.redPlayers);
+
+  let id = 1;
+  const tournamentActions = match
+    ? match.actions.map((grp) =>
+        grp.map((item) => ({
+          id: id++,
+          actorCellId: item.cell,
+          championId: 0,
+          type: item.type,
+          _targetChampId: champIdByKey(item.key),
+          completed: false,
+          isInProgress: false
+        }))
+      )
+    : [];
+
+  const s = {
+    gameId: Date.now(),
+    localPlayerCellId: -1,
+    myTeam: blue,
+    theirTeam: red,
+    actions: tournamentActions,
+    bans: { myTeamBans: [], theirTeamBans: [] },
+    timer: { phase: 'BAN_PICK', adjustedTimeLeftInPhase: 30000, totalTimeInPhase: 30000, internalNowInEpochMs: Date.now(), isInfinite: false }
+  };
+
   state.sim = { s, gi: -1, groupStart: 0, plans: new Map(), finalStart: 0, all: [...blue, ...red] };
   state.gameKey = null;
   onSession(s);
-  // Start the draft after the intro finishes
-  setTimeout(() => { if (state.sim && state.sim.s === s) nextSimGroup(); }, 3300);
+  setTimeout(() => { if (state.sim && state.sim.s === s) nextSimGroup(); }, 3900);
   state.simTimer = setInterval(tickSim, 200);
 }
 
@@ -732,32 +919,36 @@ function nextSimGroup() {
   sim.groupStart = performance.now();
   sim.plans.clear();
 
-  // Build human-like thinking schedules: 1~3 hovers with pauses before locking in
+  // Deliberate across 0..2 decoy hovers, then lock in the actual pro-match champion!
   const reserved = simUsed();
+  // Also reserve all future scripted picks/bans in this match so decoys never steal them
+  for (const actItem of sim.s.actions.flat()) {
+    if (actItem._targetChampId) reserved.add(actItem._targetChampId);
+  }
   for (const a of group) {
     a.isInProgress = true;
     const isBan = a.type === 'ban';
     const player = sim.all.find((p) => p.cellId === a.actorCellId);
     const pool = simPickPool(player?._simLane || player?.assignedPosition, isBan, reserved);
 
-    // Pick 1..3 candidate champions to "think about"
-    const thinkCount = isBan ? 1 : 1 + Math.floor(Math.random() * 3);
+    const decoyCount = Math.floor(Math.random() * 3); // 0..2 decoy thoughts before final pro pick/ban
     const candidates = [];
-    for (let k = 0; k < thinkCount && pool.length > 0; k++) {
+    for (let k = 0; k < decoyCount && pool.length > 0; k++) {
       const idx = Math.floor(Math.random() * pool.length);
       const picked = pool.splice(idx, 1)[0];
       candidates.push(picked.id);
     }
-    const finalChamp = candidates[candidates.length - 1] || 0;
-    if (finalChamp) reserved.add(finalChamp);
+    const finalChamp = a._targetChampId || (pool[0]?.id || 103);
+    candidates.push(finalChamp);
+    reserved.add(finalChamp);
 
-    let cursor = 900 + Math.random() * 2200;
+    let cursor = isBan ? 1500 + Math.random() * 1300 : 1400 + Math.random() * 1200;
     const hovers = [];
     for (let k = 0; k < candidates.length; k++) {
       hovers.push({ at: cursor, champ: candidates[k], done: false });
-      cursor += 1400 + Math.random() * 2400; // deliberate thinking pause between hovers
+      cursor += isBan ? 1700 + Math.random() * 1100 : 1800 + Math.random() * 1200;
     }
-    const lockAt = Math.min(27500, cursor + (isBan ? 1500 + Math.random() * 5000 : 1200 + Math.random() * 2500));
+    const lockAt = Math.min(28000, cursor + (isBan ? 1300 + Math.random() * 1000 : 1400 + Math.random() * 1100));
     sim.plans.set(a.id, { hovers, finalChamp, lockAt });
   }
 }
@@ -790,12 +981,12 @@ function tickSim() {
       if (!plan) continue;
       const player = sim.all.find((p) => p.cellId === a.actorCellId);
 
-      // Step through multi-hover thinking moments
+      // In SoloQ mode, enemy hovers remain hidden; in Tournament mode, both sides are visible
+      const showHover = !sim.isSoloq || localTeamCells.has(a.actorCellId);
       for (const h of plan.hovers) {
         if (!h.done && elapsed >= h.at) {
           h.done = true;
-          // In real SoloQ LCU: ally hovers are pushed in real-time; enemy hovers remain hidden
-          if (localTeamCells.has(a.actorCellId)) {
+          if (showHover) {
             a.championId = h.champ;
             if (a.type === 'pick') player.championId = h.champ;
           }
@@ -803,8 +994,8 @@ function tickSim() {
       }
 
       if (plan.finalChamp && elapsed >= plan.lockAt) {
-        const isEnemyBan = a.type === 'ban' && !localTeamCells.has(a.actorCellId);
-        a.championId = isEnemyBan ? 0 : plan.finalChamp;
+        const hideEnemyBan = sim.isSoloq && a.type === 'ban' && !localTeamCells.has(a.actorCellId);
+        a.championId = hideEnemyBan ? 0 : plan.finalChamp;
         a.completed = true;
         a.isInProgress = false;
         if (a.type === 'pick') player.championId = plan.finalChamp;
@@ -813,15 +1004,17 @@ function tickSim() {
     s.timer.adjustedTimeLeftInPhase = Math.max(0, 30000 - elapsed);
     s.timer.internalNowInEpochMs = Date.now();
     if (group.every((a) => a.completed)) {
-      for (const a of group) {
-        if (a.type === 'ban' && a.championId === 0) {
-          const plan = sim.plans.get(a.id);
-          if (plan?.finalChamp) a.championId = plan.finalChamp;
+      if (sim.isSoloq) {
+        for (const a of group) {
+          if (a.type === 'ban' && a.championId === 0) {
+            const plan = sim.plans.get(a.id);
+            if (plan?.finalChamp) a.championId = plan.finalChamp;
+          }
         }
       }
       s.timer.adjustedTimeLeftInPhase = 30000;
       sim.groupStart = Infinity;
-      setTimeout(() => { if (state.sim === sim) nextSimGroup(); }, 700);
+      setTimeout(() => { if (state.sim === sim) nextSimGroup(); }, 650);
     }
   }
   onSession(s);
@@ -870,8 +1063,13 @@ function playIntro(league, trackForLogoReveal = null) {
   document.body.dataset.league = league;
   setCrests(league);
 
-  const slogans = window.WORLDS_SLOGANS || ['MAKE SOME NOISE'];
-  $('introSlogan').textContent = slogans[Math.floor(Math.random() * slogans.length)];
+  const pool = window.LEAGUE_SLOGANS?.[league] || window.LEAGUE_SLOGANS?.Worlds || [{ text: 'MAKE SOME NOISE', sub: 'CHAMPION SELECT' }];
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  $('introKicker').textContent = `${picked.sub} · DRAFT STAGE`;
+  $('introSlogan').innerHTML = picked.text
+    .split(/\s+/)
+    .map((w, i) => `<span class="slogan-mask"><span class="slogan-word" style="--wi:${i}">${w}</span></span>`)
+    .join('');
   $('introSub').textContent = brand.subtitle;
 
   const logo = $('introLogo');
@@ -882,7 +1080,7 @@ function playIntro(league, trackForLogoReveal = null) {
   void intro.offsetWidth;
   intro.classList.add('s1');
 
-  T(1250, () => {
+  T(1500, () => {
     intro.classList.add('s2');
     logo.classList.add('in');
     // Start BGM right when the league icon appears!
@@ -893,7 +1091,7 @@ function playIntro(league, trackForLogoReveal = null) {
     }
   });
 
-  T(2250, () => {
+  T(2500, () => {
     intro.classList.add('s3');
     const r = layoutRect($('topCrest'));
     const dx = r.x + r.w / 2 - window.innerWidth / 2;
@@ -903,13 +1101,13 @@ function playIntro(league, trackForLogoReveal = null) {
     document.body.classList.remove('pre-intro');
   });
 
-  T(3200, () => {
+  T(3450, () => {
     document.body.classList.remove('intro-running');
     intro.classList.add('done');
     logo.classList.add('gone');
   });
 
-  T(3700, finishIntro);
+  T(3900, finishIntro);
 }
 
 // ============================================================
@@ -964,6 +1162,8 @@ function bindEvents() {
   $('btnLiveMode').addEventListener('click', () => setMode('live'));
   $('btnSimMode').addEventListener('click', () => setMode('sim'));
   $('btnSimRestart').addEventListener('click', () => setMode('sim'));
+  $('btnFormatTourney').addEventListener('click', () => setDraftFormat('tournament'));
+  $('btnFormatSolo').addEventListener('click', () => setDraftFormat('soloq'));
   $('btnDebugToggle').addEventListener('click', () => toggleDebugPanel());
   $('btnCloseDebug').addEventListener('click', () => toggleDebugPanel(false));
   $('btnReplayIntro').addEventListener('click', () => {
@@ -1130,18 +1330,20 @@ function updateDebugPanel(s) {
   const panel = $('debugPanel');
   if (!panel || panel.classList.contains('hidden') || !s) return;
 
-  const labels = ['G0: 10인 동시 밴', 'G1: B1', 'G2: R1·R2', 'G3: B2·B3', 'G4: R3·R4', 'G5: B4·B5', 'G6: R5'];
   const tl = $('dbgTimeline');
   tl.innerHTML = (s.actions || []).map((grp, i) => {
     const active = grp.some((a) => a.isInProgress && !a.completed);
     const done = grp.length > 0 && grp.every((a) => a.completed);
+    const first = grp[0];
+    const kind = first?.type === 'ban' ? 'BAN' : 'PICK';
+    const side = first ? (first.actorCellId < 5 ? 'BLUE' : 'RED') : '';
     const summary = grp.map((a) => {
       const c = a.championId > 0 ? champ(a.championId)?.en || a.championId : '?';
       return `${a.actorCellId}:${c}`;
     }).join(' ');
     const cls = active ? 'active' : done ? 'done' : '';
     const status = active ? 'IN PROGRESS' : done ? 'DONE' : 'PENDING';
-    return `<div class="dbg-row ${cls}"><span>${labels[i] || `G${i}`} (${status})</span><span>${summary.slice(0, 26)}</span></div>`;
+    return `<div class="dbg-row ${cls}"><span>#${i + 1} ${side} ${kind} (${status})</span><span>${summary.slice(0, 24)}</span></div>`;
   }).join('');
 
   if (!$('dbgTabJson').classList.contains('hidden') && document.activeElement !== $('dbgJsonEditor')) {
@@ -1157,14 +1359,12 @@ function injectDebugStep(step) {
   $('btnSimRestart').classList.remove('hidden');
   updateStatus();
 
-  // Sample real champion IDs (Aatrox 266, LeeSin 64, Ahri 103, Jinx 222, Thresh 412,
-  // K'Sante 897, Viego 234, Azir 268, Kai'Sa 145, Nautilus 111)
   const B_PICKS = [266, 64, 103, 222, 412];
   const R_PICKS = [897, 234, 268, 145, 111];
   const B_BANS = [157, 238, 122, 555, 777];
   const R_BANS = [91, 84, 119, 350, 25];
 
-  const stepOrder = ['intent', 'banning', 'ban_reveal', 'b1', 'r12', 'b23', 'r34', 'b45', 'r5', 'final'];
+  const stepOrder = ['ban1', 'b1', 'r12', 'b23', 'r3', 'ban2', 'r4', 'b45', 'r5', 'final'];
   const idx = stepOrder.indexOf(step);
 
   const myTeam = LANES.map((lane, i) => ({
@@ -1172,74 +1372,83 @@ function injectDebugStep(step) {
     team: 1,
     assignedPosition: lane,
     championId: 0,
-    championPickIntent: idx >= 0 ? B_PICKS[i] : 0,
+    championPickIntent: 0,
     spell1Id: lane === 'jungle' ? 11 : 4,
     spell2Id: lane === 'top' ? 12 : lane === 'bottom' ? 7 : 14,
     selectedSkinId: B_PICKS[i] * 1000,
-    gameName: `ALLY_${i + 1}`
+    gameName: `BLUE_${i + 1}`
   }));
 
-  // Real SoloQ: theirTeam.assignedPosition is always ""
-  const theirTeam = LANES.map((_, i) => ({
+  const theirTeam = LANES.map((lane, i) => ({
     cellId: 5 + i,
     team: 2,
-    assignedPosition: '',
+    assignedPosition: lane,
     championId: 0,
     championPickIntent: 0,
-    spell1Id: i === 1 ? 11 : 4,
-    spell2Id: 4,
+    spell1Id: 0,
+    spell2Id: 0,
     selectedSkinId: R_PICKS[i] * 1000,
-    gameName: ''
+    gameName: `RED_${i + 1}`
   }));
 
   let id = 1;
-  const banGroup = [];
-  for (let i = 0; i < 5; i++) {
-    banGroup.push({
-      id: id++,
-      actorCellId: i,
-      championId: idx >= 1 ? B_BANS[i] : 0,
-      type: 'ban',
-      completed: idx >= 2,
-      isInProgress: idx === 1
-    });
-  }
-  for (let i = 0; i < 5; i++) {
-    banGroup.push({
-      id: id++,
-      actorCellId: 5 + i,
-      // Enemy bans stay hidden (0) during banning, then reveal simultaneously at ban_reveal
-      championId: idx >= 2 ? R_BANS[i] : 0,
-      type: 'ban',
-      completed: idx >= 2,
-      isInProgress: idx === 1
-    });
-  }
+  // Phase 1 Bans (B, R, B, R, B, R) -> stepIdx 0
+  const ban1Defs = [
+    { cell: 0, champ: B_BANS[0] }, { cell: 5, champ: R_BANS[0] },
+    { cell: 1, champ: B_BANS[1] }, { cell: 6, champ: R_BANS[1] },
+    { cell: 2, champ: B_BANS[2] }, { cell: 7, champ: R_BANS[2] }
+  ];
+  const ban1Groups = ban1Defs.map((b, bi) => [{
+    id: id++,
+    actorCellId: b.cell,
+    championId: idx > 0 ? b.champ : (idx === 0 && bi < 5 ? b.champ : 0),
+    type: 'ban',
+    completed: idx > 0 || (idx === 0 && bi < 5),
+    isInProgress: idx === 0 && bi === 5
+  }]);
 
-  const waves = [
-    { cells: [0], stepIdx: 3 },
-    { cells: [5, 6], stepIdx: 4 },
-    { cells: [1, 2], stepIdx: 5 },
-    { cells: [7, 8], stepIdx: 6 },
+  // Phase 1 Picks -> stepIdx 1..4
+  const pick1Waves = [
+    { cells: [0], stepIdx: 1 },
+    { cells: [5, 6], stepIdx: 2 },
+    { cells: [1, 2], stepIdx: 3 },
+    { cells: [7], stepIdx: 4 }
+  ];
+
+  // Phase 2 Bans (R, B, R, B) -> stepIdx 5
+  const ban2Defs = [
+    { cell: 8, champ: R_BANS[3] }, { cell: 3, champ: B_BANS[3] },
+    { cell: 9, champ: R_BANS[4] }, { cell: 4, champ: B_BANS[4] }
+  ];
+  const ban2Groups = ban2Defs.map((b, bi) => [{
+    id: id++,
+    actorCellId: b.cell,
+    championId: idx > 5 ? b.champ : (idx === 5 && bi < 3 ? b.champ : 0),
+    type: 'ban',
+    completed: idx > 5 || (idx === 5 && bi < 3),
+    isInProgress: idx === 5 && bi === 3
+  }]);
+
+  // Phase 2 Picks -> stepIdx 6..8
+  const pick2Waves = [
+    { cells: [8], stepIdx: 6 },
     { cells: [3, 4], stepIdx: 7 },
     { cells: [9], stepIdx: 8 }
   ];
 
-  const pickGroups = waves.map((w) =>
+  const makePickGroups = (waves) => waves.map((w) =>
     w.cells.map((c) => {
       const done = idx > w.stepIdx;
       const active = idx === w.stepIdx;
       const champId = c < 5 ? B_PICKS[c] : R_PICKS[c - 5];
-      if (done) {
+      if (done || active) {
         const p = c < 5 ? myTeam[c] : theirTeam[c - 5];
         p.championId = champId;
-      } else if (active && c < 5) {
-        myTeam[c].championId = champId;
       }
       return {
         id: id++,
         actorCellId: c,
-        championId: done ? champId : (active && c < 5 ? champId : 0),
+        championId: done || active ? champId : 0,
         type: 'pick',
         completed: done,
         isInProgress: active
@@ -1247,18 +1456,25 @@ function injectDebugStep(step) {
     })
   );
 
+  const actions = [
+    ...ban1Groups,
+    ...makePickGroups(pick1Waves),
+    ...ban2Groups,
+    ...makePickGroups(pick2Waves)
+  ];
+
   const session = {
     gameId: 999001,
     localPlayerCellId: 2,
     myTeam,
     theirTeam,
-    actions: [banGroup, ...pickGroups],
+    actions,
     bans: {
-      myTeamBans: idx >= 2 ? B_BANS : [],
-      theirTeamBans: idx >= 2 ? R_BANS : []
+      myTeamBans: idx > 5 ? B_BANS : idx > 0 ? B_BANS.slice(0, 3) : [],
+      theirTeamBans: idx > 5 ? R_BANS : idx > 0 ? R_BANS.slice(0, 3) : []
     },
     timer: {
-      phase: step === 'intent' ? 'PLANNING' : step === 'final' ? 'FINALIZATION' : 'BAN_PICK',
+      phase: step === 'final' ? 'FINALIZATION' : 'BAN_PICK',
       adjustedTimeLeftInPhase: 28000,
       totalTimeInPhase: 30000,
       internalNowInEpochMs: Date.now(),
@@ -1266,11 +1482,8 @@ function injectDebugStep(step) {
     }
   };
 
-  // Keep current gameKey so clicking steps doesn't re-trigger intro each time
   if (!state.gameKey) state.gameKey = 'debug-999001';
-  state.seen = new Set(
-    session.actions.flat().filter((a) => a.completed).map((a) => a.id)
-  );
+  state.seen = new Set(session.actions.flat().filter((a) => a.completed).map((a) => a.id));
   state.session = session;
   render(session);
   $('dbgJsonEditor').value = JSON.stringify(session, null, 2);

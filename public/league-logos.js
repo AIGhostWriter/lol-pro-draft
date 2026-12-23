@@ -68,10 +68,36 @@ window.LEAGUE_BRANDING = {
   }
 };
 
-window.WORLDS_SLOGANS = [
-  'MAKE SOME NOISE',
-  'THE GRIND. THE GLORY.',
-  'MAKE THEM BELIEVE',
-  'EARN YOUR LEGACY',
-  'PROVE YOURSELF'
-];
+window.LEAGUE_SLOGANS = {
+  Worlds: [
+    { text: 'THIS IS OUR MOMENT', sub: 'WORLDS 2026' },
+    { text: 'EARN YOUR LEGACY', sub: 'WORLDS 2025' },
+    { text: 'MAKE THEM BELIEVE', sub: 'WORLDS 2024' },
+    { text: 'THE GRIND. THE GLORY.', sub: 'WORLDS 2023' },
+    { text: 'ONE & ONLY', sub: 'WORLDS 2022' },
+    { text: 'MAKE / BREAK', sub: 'WORLDS 2021' },
+    { text: 'TAKE OVER', sub: 'WORLDS 2020' }
+  ],
+  MSI: [
+    { text: 'CALL YOUR SHOT', sub: 'MSI 2026' },
+    { text: 'IGNITE THE FIRE WITHIN', sub: 'MSI 2025' },
+    { text: 'BECOME THE UNKNOWN', sub: 'MSI 2024' },
+    { text: 'DEFY', sub: 'MSI 2023' },
+    { text: 'TAKE NOTES', sub: 'MSI 2022' },
+    { text: 'BREAK OUT', sub: 'MSI 2021' }
+  ],
+  LCK: [
+    { text: 'MAKE SOME NOISE', sub: 'LCK · CHAMPIONS KOREA' },
+    { text: 'PROVE YOURSELF', sub: 'LCK · CHAMPIONS KOREA' },
+    { text: 'EARN YOUR LEGACY', sub: 'LCK · CHAMPIONS KOREA' },
+    { text: 'THE GRIND. THE GLORY.', sub: 'LCK · CHAMPIONS KOREA' }
+  ],
+  LPL: [
+    { text: 'ALL WE FIGHT FOR', sub: 'LPL · PRO LEAGUE' },
+    { text: 'MAKE SOME NOISE', sub: 'LPL · PRO LEAGUE' },
+    { text: 'BREAK OUT', sub: 'LPL · PRO LEAGUE' },
+    { text: 'TAKE OVER', sub: 'LPL · PRO LEAGUE' }
+  ]
+};
+
+window.WORLDS_SLOGANS = window.LEAGUE_SLOGANS.Worlds.map((s) => s.text);

@@ -51,6 +51,16 @@
     <!-- ================= CENTER CLEAN STAGE ================= -->
     <section id="stage" class="stage mode-phase">
       <div id="featSplash" class="feat-splash"></div>
+      <div id="banSplit" class="ban-split hidden">
+        <div class="ban-half left">
+          <img id="banImgLeft" alt="" />
+          <div class="ban-edge"></div>
+        </div>
+        <div class="ban-half right">
+          <img id="banImgRight" alt="" />
+          <div class="ban-edge"></div>
+        </div>
+      </div>
       <div class="feat-shade"></div>
 
       <div id="phaseHero" class="phase-hero">
@@ -82,7 +92,7 @@
         <div id="blueSlots" class="team blue"></div>
 
         <div class="core">
-          <div class="core-tag">DRAFT STAGE</div>
+          <div id="coreTag" class="core-tag">DRAFT STAGE</div>
           <div class="match">
             <span id="blueTeamName" class="tname blue">BLUE</span>
             <span class="vs">VS</span>
@@ -109,6 +119,11 @@
       <button id="btnSimRestart" class="dbtn hidden" title="미리보기 새 판">↻ 새 판</button>
       <button id="btnDebugToggle" class="dbtn" title="LCU JSON 디버그 & 데이터 주입 (D)">🐛 디버그</button>
       <button id="btnReplayIntro" class="dbtn" title="인트로 다시보기 (I)">🎬 인트로</button>
+    </div>
+    <div class="dock-sep"></div>
+    <div class="dock-group" title="미리보기 밴픽 포맷 선택">
+      <button id="btnFormatTourney" class="dbtn active" title="LCK/Worlds 토너먼트 20스텝 교차 밴픽">대회 버전</button>
+      <button id="btnFormatSolo" class="dbtn" title="솔로/듀오 10인 동시 밴 + 스네이크 픽">듀오/랭크</button>
     </div>
     <div class="dock-sep"></div>
     <div class="dock-group">
@@ -144,18 +159,18 @@
     </div>
 
     <div id="dbgTabSteps" class="debug-body">
-      <div class="dbg-desc">실제 Riot LCU <code>/lol-champ-select/v1/session</code> 순서대로 데이터를 주입해 확인할 수 있습니다.</div>
+      <div class="dbg-desc">LCK / Worlds 토너먼트 드래프트 순서대로 데이터를 주입해 확인할 수 있습니다.</div>
       <div class="dbg-step-grid" id="dbgStepBtns">
-        <button class="dbg-btn" data-step="intent">0. INTENT (선호)</button>
-        <button class="dbg-btn" data-step="banning">1. 10인 동시 밴</button>
-        <button class="dbg-btn" data-step="ban_reveal">2. 상대 5밴 공개</button>
-        <button class="dbg-btn" data-step="b1">3. BLUE 1픽</button>
-        <button class="dbg-btn" data-step="r12">4. RED 1·2픽</button>
-        <button class="dbg-btn" data-step="b23">5. BLUE 2·3픽</button>
-        <button class="dbg-btn" data-step="r34">6. RED 3·4픽</button>
-        <button class="dbg-btn" data-step="b45">7. BLUE 4·5픽</button>
-        <button class="dbg-btn" data-step="r5">8. RED 5픽</button>
-        <button class="dbg-btn" data-step="final">9. 최종 정비</button>
+        <button class="dbg-btn" data-step="ban1">1. 1차 밴 (B1~R3)</button>
+        <button class="dbg-btn" data-step="b1">2. 1차 픽 B1</button>
+        <button class="dbg-btn" data-step="r12">3. 1차 픽 R1·R2</button>
+        <button class="dbg-btn" data-step="b23">4. 1차 픽 B2·B3</button>
+        <button class="dbg-btn" data-step="r3">5. 1차 픽 R3</button>
+        <button class="dbg-btn" data-step="ban2">6. 2차 밴 (R4~B5)</button>
+        <button class="dbg-btn" data-step="r4">7. 2차 픽 R4</button>
+        <button class="dbg-btn" data-step="b45">8. 2차 픽 B4·B5</button>
+        <button class="dbg-btn" data-step="r5">9. 2차 픽 R5</button>
+        <button class="dbg-btn" data-step="final">10. 최종 정비</button>
       </div>
       <div class="dbg-section-title">현재 서버 ACTIONS 순서 상태</div>
       <div id="dbgTimeline" class="dbg-timeline"></div>
@@ -175,7 +190,9 @@
   <div id="intro" class="intro hidden" title="클릭하면 스킵">
     <div class="intro-slogan-wrap">
       <div id="introKicker" class="intro-kicker">SOLO QUEUE · CHAMPION SELECT</div>
-      <div id="introSlogan" class="intro-slogan">MAKE SOME NOISE</div>
+      <div class="intro-rule"></div>
+      <div id="introSlogan" class="intro-slogan"></div>
+      <div class="intro-rule bottom"></div>
     </div>
     <div id="introSub" class="intro-sub"></div>
   </div>
@@ -245,6 +262,7 @@
   <audio id="voAudioPlayer"></audio>
 
   <script src="league-logos.js"></script>
+  <script src="pro-matches.js"></script>
   <script src="bgm-engine.js"></script>
   <script src="app.js"></script>
 </body>
